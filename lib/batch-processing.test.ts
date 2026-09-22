@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
   batchOverallProgress,
   nextQueuedItem,
+  requiresOcrReview,
   validateBatchSelection,
   type BatchItem,
 } from './batch-processing';
@@ -23,6 +24,13 @@ function item(overrides: Partial<BatchItem>): BatchItem {
 }
 
 describe('batch queue helpers', () => {
+  it('holds automatic export for failed OCR and uncertain cells, including unselected candidates', () => {
+    expect(requiresOcrReview([{ ocrStatus: 'failed', redactions: [] }])).toBe(true);
+    expect(requiresOcrReview([{ ocrStatus: 'empty', redactions: [] }])).toBe(true);
+    expect(requiresOcrReview([{ reviewReasons: ['범위 확인'], redactions: [] }])).toBe(true);
+    expect(requiresOcrReview([{ redactions: [{ selected: false, requiresReview: true } as never] }])).toBe(true);
+    expect(requiresOcrReview([{ ocrStatus: 'not-needed', redactions: [] }, { ocrStatus: 'complete', redactions: [] }])).toBe(false);
+  });
   it('rejects more than ten files and non-PDF selections', () => {
     expect(validateBatchSelection(Array.from({ length: 11 }, (_, index) => pdfFile(`${index}.pdf`)))).toContain('10개');
     expect(validateBatchSelection([new File(['text'], 'notes.txt', { type: 'text/plain' })])).toContain('PDF');

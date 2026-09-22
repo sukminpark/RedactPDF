@@ -34,12 +34,15 @@ import {
 } from 'lucide-react';
 
 import { Badge } from '@/components/ui/badge';
+import { pageTypeLabels } from '@/lib/pdf-classification';
+import { annotateOcrCandidates } from '@/lib/ocr-adapter';
 import {
   batchOverallProgress,
   batchStatusLabel,
   createBatchItems,
   MAX_BATCH_FILES,
   nextQueuedItem,
+  requiresOcrReview,
   validateBatchSelection,
   type BatchItem,
   type BatchMode,
@@ -286,11 +289,12 @@ export default function Home() {
       current.map((page) => ({
         ...page,
         reviewed: false,
-        redactions: mergeAutomaticCandidates(page.words, names, page.redactions, {
+        redactions: annotateOcrCandidates(mergeAutomaticCandidates(page.words, names, page.redactions, {
           pageWidth: page.renderWidth,
           pageCount: page.pageCount,
           pageHeight: page.renderHeight,
-        }),
+          formCandidates: page.formCandidates,
+        }), page.words),
       })),
     );
   }, []);
@@ -486,7 +490,8 @@ export default function Home() {
           0,
         );
 
-        if (automatic && candidateCount === 0) {
+        const ocrNeedsReview = requiresOcrReview(nextPages);
+        if (automatic && (candidateCount === 0 || ocrNeedsReview)) {
           releasePageUrls(nextPages);
           pagesRef.current = [];
           setPages([]);
@@ -495,8 +500,8 @@ export default function Home() {
           updateBatchItem(item.id, {
             status: 'needs-review',
             progress: 100,
-            message: '자동 탐지 후보가 없어 직접 검토가 필요합니다.',
-            error: '자동 탐지 후보 없음',
+            message: ocrNeedsReview ? 'OCR 결과 또는 표의 값 칸을 직접 확인해 주세요.' : '자동 탐지 후보가 없어 직접 검토가 필요합니다.',
+            error: ocrNeedsReview ? 'OCR 검토 필요' : '자동 탐지 후보 없음',
           });
           passwordRef.current = undefined;
           pendingPasswordFileRef.current = null;
@@ -1212,7 +1217,7 @@ export default function Home() {
                   ) : null}
                   {batchNeedsReviewCount > 0 && (
                     <p className="mt-5 max-w-lg text-xs leading-5 text-amber-800">
-                      자동 후보가 없던 파일은 오른쪽 목록의 ‘검토’ 버튼으로 열어 직접 영역을 지정할 수 있습니다.
+                      OCR 오류나 불확실한 후보가 있는 파일은 오른쪽 목록의 ‘검토’ 버튼으로 열어 삭제 영역을 확인·수정하세요.
                     </p>
                   )}
                 </div>
@@ -1538,7 +1543,7 @@ export default function Home() {
               </span>
               <div className="min-w-0">
                 <p className="truncate text-sm font-bold">{file?.name}</p>
-                <p className="text-xs text-muted-foreground">{pages.length}쪽 · 삭제 영역 {selectedCount}개</p>
+                <p className="text-xs text-muted-foreground">{pages.length}쪽 · 삭제 영역 {selectedCount}개 · {new Set(pages.map((page) => page.contentType)).size > 1 ? '혼합 PDF' : pageTypeLabels[pages[0]?.contentType ?? 'unknown']}</p>
               </div>
             </div>
             <div className="flex items-center gap-2">
@@ -1622,6 +1627,10 @@ export default function Home() {
             </aside>
 
             <div className="flex min-w-0 flex-col bg-[#222825]">
+              <div className="bg-card px-4 py-2 text-xs">
+                <span>{pageTypeLabels[currentPage.contentType ?? 'unknown']} · {currentPage.ocrStatus === 'not-needed' ? '원본 텍스트 사용' : currentPage.ocrStatus === 'complete' ? 'PaddleOCR 적용' : 'OCR 결과 확인 필요'}</span>
+                {currentPage.reviewReasons?.map((reason) => <p key={reason} className="mt-1 text-amber-800">{reason}</p>)}
+              </div>
               <div className="flex min-h-12 flex-wrap items-center justify-between gap-2 border-b border-white/10 px-3 py-2 text-white sm:px-4">
                 <div className="flex items-center gap-1">
                   <Button
@@ -1645,7 +1654,7 @@ export default function Home() {
               </div>
 
               <div className={`flex flex-1 overflow-auto p-5 sm:p-8 ${manualMode ? 'cursor-crosshair' : ''}`}>
-                <div className="m-auto shadow-[0_28px_70px_rgba(0,0,0,0.35)]" style={{ width: currentPage.renderWidth * zoom, height: currentPage.renderHeight * zoom }}>
+                <div className="m-auto shrink-0 shadow-[0_28px_70px_rgba(0,0,0,0.35)]" style={{ width: currentPage.renderWidth * zoom, height: currentPage.renderHeight * zoom }}>
                   <div className="relative h-full w-full select-none bg-white">
                     {/* eslint-disable-next-line @next/next/no-img-element */}
                     <img className="pointer-events-none absolute inset-0 h-full w-full" src={currentPage.imageUrl} alt={`${currentPageIndex + 1}쪽 문서`} draggable={false} />
@@ -1669,10 +1678,10 @@ export default function Home() {
                               : 'border-dashed border-amber-500 bg-amber-100/25 text-amber-900'
                           } ${manualMode ? 'pointer-events-none' : 'cursor-move'}`}
                           style={{
-                            left: redaction.x * zoom,
-                            top: redaction.y * zoom,
-                            width: redaction.width * zoom,
-                            height: redaction.height * zoom,
+                            left: `${redaction.x / currentPage.renderWidth * 100}%`,
+                            top: `${redaction.y / currentPage.renderHeight * 100}%`,
+                            width: `${redaction.width / currentPage.renderWidth * 100}%`,
+                            height: `${redaction.height / currentPage.renderHeight * 100}%`,
                             fontSize: clamp(redaction.height * zoom * 0.28, 6, 12),
                           }}
                           onPointerDown={(event) => beginRedactionGesture(event, redaction, 'move')}
@@ -1694,7 +1703,7 @@ export default function Home() {
                         </button>
                       ))}
                       {draftRect && (
-                        <div className="pointer-events-none absolute border-2 border-dashed border-white bg-white/20" style={{ left: draftRect.x * zoom, top: draftRect.y * zoom, width: draftRect.width * zoom, height: draftRect.height * zoom }} />
+                        <div className="pointer-events-none absolute border-2 border-dashed border-white bg-white/20" style={{ left: `${draftRect.x / currentPage.renderWidth * 100}%`, top: `${draftRect.y / currentPage.renderHeight * 100}%`, width: `${draftRect.width / currentPage.renderWidth * 100}%`, height: `${draftRect.height / currentPage.renderHeight * 100}%` }} />
                       )}
                     </div>
                   </div>
@@ -1732,7 +1741,7 @@ export default function Home() {
                         <button type="button" className="min-w-0 flex-1 text-left" onClick={() => updateRedaction(redaction.id, (item) => ({ ...item, selected: !item.selected }))}>
                           <div className="flex items-center gap-2">
                             <span className={`rounded-md border px-1.5 py-0.5 text-[10px] font-bold ${kindStyles[redaction.kind]}`}>{kindLabels[redaction.kind]}</span>
-                            {redaction.kind !== 'manual' && <span className="text-[10px] text-muted-foreground">신뢰도 {redaction.confidence}%</span>}
+                            {redaction.kind !== 'manual' && <span className="text-[10px] text-muted-foreground">{redaction.detectionBasis === 'form-cell' ? '표의 값 칸 기반 · 검토 필요' : `문자 인식 신뢰도 ${redaction.confidence}%${redaction.requiresReview ? ' · 범위 검토 필요' : ''}`}</span>}
                           </div>
                           <p className="mt-1.5 truncate text-sm font-semibold">{redaction.sourceText}</p>
                           <p className="mt-0.5 text-[11px] text-muted-foreground">{redaction.reason}</p>
@@ -1913,7 +1922,7 @@ export default function Home() {
               검토 없이 자동 처리할까요?
             </DialogTitle>
             <DialogDescription>
-              자동 탐지는 개인정보를 놓치거나 일반 내용을 잘못 선택할 수 있습니다. 탐지 후보가 없는 파일은 결과에 포함하지 않고 직접 검토 대상으로 분리합니다.
+              자동 탐지는 개인정보를 놓치거나 일반 내용을 잘못 선택할 수 있습니다. 후보가 없거나 OCR 오류·불확실한 삭제 영역이 있는 파일은 저장을 보류하고 직접 검토 대상으로 분리합니다.
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>

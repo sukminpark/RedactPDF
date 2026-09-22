@@ -40,5 +40,11 @@ describe('native text and OCR routing', () => {
 
     expect(merged.map((item) => item.id)).toEqual(['native-id', 'ocr-address']);
     expect(merged[0].source).toBe('native');
+    expect(merged[0].glyphs[0].rasterBacked).toBe(true);
+  });
+
+  it('keeps OCR evidence when overlapping hidden text contains a different value', () => {
+    const merged = mergeNativeAndOcrWords([word('wrong-layer', 'native', 10, 'wrong')], [word('raster', 'ocr', 10, 'actual')]);
+    expect(merged).toHaveLength(2);
   });
 });

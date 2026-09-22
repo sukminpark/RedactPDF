@@ -46,6 +46,8 @@ export interface TextGlyph {
   sourceQuad: PdfQuad;
   canonicalQuad: PdfQuad;
   bbox: CanvasRect;
+  coordinateCertain?: boolean;
+  rasterBacked?: boolean;
 }
 
 export interface OcrWord {
@@ -70,6 +72,11 @@ export interface RedactionCandidate extends CanvasRect {
   targetGlyphIds: string[];
   targetQuads: Array<{ source: GlyphSource; quad: PdfQuad; text?: string }>;
   selectionMode: 'exact-glyphs' | 'region';
+  detectionBasis?: 'text' | 'form-cell';
+  coordinateCertainty?: 'aligned' | 'review';
+  tableStructure?: 'labels-and-borders-confirmed';
+  requiresReview?: boolean;
+  redactImage?: boolean;
 }
 
 export interface PageReviewState {
@@ -85,6 +92,10 @@ export interface PageReviewState {
   words: OcrWord[];
   redactions: RedactionCandidate[];
   reviewed: boolean;
+  contentType?: import('./ocr-types').PageContentType;
+  ocrStatus?: 'not-needed' | 'complete' | 'empty' | 'failed';
+  reviewReasons?: string[];
+  formCandidates?: RedactionCandidate[];
 }
 
 // A bare "보호자" often labels a relationship or narrative section rather
@@ -106,6 +117,7 @@ export interface DetectionContext {
   pageHeight?: number;
   imageBounds?: CanvasRect[];
   isSchoolRecordDocument?: boolean;
+  formCandidates?: RedactionCandidate[];
 }
 
 export function unionRects(rects: CanvasRect[], padding = 0): CanvasRect {
@@ -536,7 +548,8 @@ function nameFieldLabel(word: OcrWord): string | undefined {
     if (/^[\s:：]/.test(suffix)) return label;
     // Concatenated values are accepted only for explicit 성명 fields. A bare
     // word such as "이름의 훈과 음" is explanatory prose, not a name field.
-    if ((label === '성명' || label.startsWith('보호자')) && isKoreanName(compact.slice(label.length))) {
+    if ((label === '성명' || label.startsWith('보호자')) && isKoreanName(compact.slice(label.length))
+      && (word.source !== 'ocr' || word.confidence >= 85)) {
       return label;
     }
   }
@@ -1380,7 +1393,11 @@ export function detectCandidates(
   findSchoolRecordFields(lines, words, candidates, context);
   findGovernment24Fields(lines, words, candidates, context);
   findCorrectionLedgerFields(words, candidates);
-  return candidates;
+  const fields = context.formCandidates ?? [];
+  const filtered = candidates.filter((candidate) => !fields.some((field) =>
+    ['class', 'student-number', 'student-name', 'detected-name'].includes(candidate.kind) && regionTargetsGlyph(field, candidate),
+  ));
+  return [...filtered, ...fields];
 }
 
 export function mergeAutomaticCandidates(

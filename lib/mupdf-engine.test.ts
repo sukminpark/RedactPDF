@@ -125,6 +125,36 @@ function reviewFor(bytes: Uint8Array, candidate: RedactionCandidate, password?: 
 }
 
 describe('MuPDF structure-preserving redaction', () => {
+  it('keeps adjacent text when exact OCR targets also request raster deletion', async () => {
+    const source = await makeDigitalFixture([{ text: 'LEFTSECRETRIGHT', y: 170 }]);
+    const page = extractNativePages(source)[0];
+    const word = page.words.find((item) => item.text.includes('LEFTSECRETRIGHT'))!;
+    const candidate = { ...exactCandidate(0, word.glyphs.slice(4, 10)), redactImage: true };
+    const output = redactPdf(source, [reviewFor(source, candidate)]);
+    const text = extractNativePages(output)[0].text;
+    expect(text).toContain('LEFT');
+    expect(text).toContain('RIGHT');
+    expect(text).not.toContain('SECRET');
+  });
+  it('removes a form cell without OCR glyphs, including its hidden text layer', async () => {
+    const document = await PDFDocument.create();
+    const page = document.addPage([200, 200]);
+    page.drawImage(await document.embedPng(solidPng(20, 20)), { x: 20, y: 20, width: 160, height: 160 });
+    page.drawText('SECRET', { x: 65, y: 95, size: 12 });
+    const source = await document.save();
+    const candidate: RedactionCandidate = {
+      id: 'unreadable-value', pageIndex: 0, kind: 'student-name', sourceText: '이름 값 칸', confidence: 0,
+      selected: true, reason: 'table evidence', targetGlyphIds: [], targetQuads: [], selectionMode: 'region',
+      detectionBasis: 'form-cell', redactImage: true, requiresReview: true, x: 60, y: 80, width: 70, height: 35,
+    };
+    const review = reviewFor(source, candidate);
+    review.words = []; // Detection must not depend on recognized handwriting or exposed hidden glyphs.
+    const output = redactPdf(source, [review]);
+    expect(extractNativePages(output)[0].text).not.toContain('SECRET');
+    const render = renderPixels(output);
+    expect(rgbAt(render, 90, 95).every((v) => v >= 245)).toBe(true);
+    expect(rgbAt(render, 30, 30)).toEqual([210, 45, 45]);
+  });
   it('removes only matching glyphs inside one text run and keeps neighboring text', async () => {
     const source = await makeDigitalFixture([{ text: 'LEFTSECRETRIGHT', y: 170 }]);
     const original = extractNativePages(source);

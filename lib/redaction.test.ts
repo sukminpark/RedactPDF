@@ -170,6 +170,17 @@ describe('detectCandidates', () => {
     expect(result.some((item) => item.kind === 'student-number' && item.sourceText === '12')).toBe(true);
   });
 
+  it('rejects a low-confidence OCR name-label prefix inside a longer word', () => {
+    const words = wordsFromLine(['성명개검신']);
+    words[0].source = 'ocr';
+    words[0].confidence = 63;
+    expect(detectCandidates(words, []).some((c) => c.kind === 'student-name')).toBe(false);
+    const native = wordsFromLine(['성명김하늘']);
+    expect(detectCandidates(native, []).some((c) => c.sourceText === '김하늘')).toBe(true);
+    native[0].source = 'ocr';
+    expect(detectCandidates(native, []).some((c) => c.sourceText === '김하늘')).toBe(true);
+  });
+
   it('finds the school code, class, and number in the first admission identity table', () => {
     const section = wordsFromLine(['대입전형자료', '인적·학적 사항']);
     section.forEach((word) => { word.lineId = 'section'; });

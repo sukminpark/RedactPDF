@@ -1,4 +1,18 @@
+import type { PageReviewState } from './redaction';
+
 export const MAX_BATCH_FILES = 10;
+
+export function requiresOcrReview(
+  pages: Pick<PageReviewState, 'ocrStatus' | 'reviewReasons' | 'redactions'>[],
+): boolean {
+  return pages.some(
+    (page) =>
+      page.ocrStatus === 'failed' ||
+      page.ocrStatus === 'empty' ||
+      Boolean(page.reviewReasons?.length) ||
+      page.redactions.some((candidate) => candidate.requiresReview),
+  );
+}
 
 export type BatchMode = 'review' | 'automatic';
 
@@ -48,7 +62,9 @@ export function batchStatusLabel(status: BatchItemStatus): string {
 }
 
 export function isPdfFile(file: File): boolean {
-  return file.name.toLowerCase().endsWith('.pdf') || file.type === 'application/pdf';
+  return (
+    file.name.toLowerCase().endsWith('.pdf') || file.type === 'application/pdf'
+  );
 }
 
 export function validateBatchSelection(files: File[]): string | null {
@@ -83,7 +99,8 @@ export function batchOverallProgress(items: BatchItem[]): number {
   if (items.length === 0) return 0;
   const total = items.reduce((sum, item) => {
     if (isTerminalBatchStatus(item.status)) return sum + 100;
-    if (item.status === 'reviewing' || item.status === 'awaiting-password') return sum;
+    if (item.status === 'reviewing' || item.status === 'awaiting-password')
+      return sum;
     return sum + item.progress;
   }, 0);
   return Math.round(total / items.length);

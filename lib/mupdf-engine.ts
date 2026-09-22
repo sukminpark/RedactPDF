@@ -214,6 +214,22 @@ function selectedTargets(
     const targetedGlyphs = candidate.targetGlyphIds
       .map((id) => glyphById.get(id))
       .filter((glyph): glyph is TextGlyph => Boolean(glyph));
+    if (candidate.redactImage && targetMode === 'exact-glyphs' && candidate.selectionMode === 'exact-glyphs' && targetedGlyphs.length) {
+      // Delete both representations at the aligned glyph, without allowing UI
+      // padding to remove adjacent characters from a searchable scan.
+      for (const glyph of targetedGlyphs) {
+        const quad = canonicalToPageQuad(pdfPage, glyph.canonicalQuad);
+        imageQuads.push(quad);
+        textQuads.push(quad);
+      }
+      continue;
+    }
+    if (candidate.redactImage || candidate.detectionBasis === 'form-cell') {
+      const region = canvasRectToPageQuad(pdfPage, page, candidate);
+      // Raster-backed regions may also have a hidden searchable text layer.
+      imageQuads.push(region);
+      textQuads.push(region);
+    }
     if (targetMode === 'exact-glyphs' && candidate.selectionMode === 'exact-glyphs' && candidate.targetGlyphIds.length > 0) {
       for (const glyph of targetedGlyphs) {
         if (glyph.source === 'native') textQuads.push(canonicalToPageQuad(pdfPage, glyph.canonicalQuad));
@@ -335,7 +351,7 @@ export function redactionValidationInputs(reviewPages: WorkerReviewPage[]) {
     forbidden: reviewPages.flatMap((page) => {
       const glyphById = new Map(page.words.flatMap((word) => word.glyphs).map((glyph) => [glyph.id, glyph]));
       return page.redactions
-        .filter((item) => item.selected && item.selectionMode === 'exact-glyphs')
+        .filter((item) => item.selected && (item.selectionMode === 'exact-glyphs' || item.redactImage))
         .map((item) => {
           const quads = item.targetGlyphIds.map((id) => glyphById.get(id)).filter((glyph): glyph is TextGlyph => Boolean(glyph)).map((glyph) => ({
             text: glyph.text,
