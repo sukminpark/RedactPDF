@@ -84,4 +84,25 @@ describe('OCR worker lifecycle', () => {
     await timedOut;
     expect(TestWorker.current.terminate).toHaveBeenCalled();
   });
+
+  it('matches a document-local form using a same-origin worker request', async () => {
+    const client = new PaddleWorkerClient();
+    const input = image();
+    const template = { width: 1, height: 1, fields: [] };
+    const work = client.matchForm(input, template);
+    expect(TestWorker.current.postMessage).toHaveBeenCalledWith(
+      expect.objectContaining({
+        type: 'match-form',
+        assetBase: 'https://example.test/paddleocr/',
+        template,
+      }),
+      [input.data.buffer],
+    );
+    TestWorker.current.onmessage?.({
+      data: { id: 1, type: 'matched-form', match: { fields: [], score: 0 } },
+    });
+    await expect(work).resolves.toEqual({ fields: [], score: 0 });
+    client.terminate();
+    expect(vi.getTimerCount()).toBe(0);
+  });
 });

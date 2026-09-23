@@ -9,8 +9,15 @@ import {
 import { initOrtRuntime } from '../vendor/paddleocr/runtime/ort';
 import { loadModelAsset } from '../vendor/paddleocr/resources/model-asset';
 import { alignRecognition } from './ocr-geometry';
-import { findFormCells, identifyFormValues, insetCell } from './ocr-form';
-import type { OcrPageResult } from './ocr-types';
+import {
+  findFormCells,
+  hasIdentityTableShape,
+  identifyFormValues,
+  identifyVerticalFormValues,
+  insetCell,
+} from './ocr-form';
+import type { FormMatch, FormTemplate, OcrPageResult } from './ocr-types';
+import { matchFormTemplate } from './repeated-form';
 import {
   quadBounds,
   rectQuad,
@@ -24,7 +31,8 @@ export class PaddleEngine {
   private det!: DetModel;
   private rec!: RecModel;
 
-  async initialize(assetBase: string): Promise<void> {
+  async initializeCv(): Promise<void> {
+    if (this.cv) return;
     // Emscripten exposes a self-resolving thenable: awaiting it directly loops forever.
     const cv = cvModule as Cv & { onRuntimeInitialized?: () => void };
     if (!cv.Mat)
@@ -32,6 +40,10 @@ export class PaddleEngine {
         cv.onRuntimeInitialized = resolve;
       });
     this.cv = cv;
+  }
+
+  async initialize(assetBase: string): Promise<void> {
+    await this.initializeCv();
     const runtime = await initOrtRuntime({
       backend: 'wasm',
       wasmPaths: assetBase,
@@ -184,7 +196,10 @@ export class PaddleEngine {
                   ? cv.ROTATE_180
                   : cv.ROTATE_90_COUNTERCLOCKWISE,
             );
-          for (const row of findFormCells(cv, oriented)) {
+          const formRows = findFormCells(cv, oriented);
+          if (formRows.some(hasIdentityTableShape)) result.formHint = true;
+          const labelsByRow: string[][] = [];
+          for (const row of formRows) {
             const crops = row.map((cell) => {
               const r = insetCell(cell, true);
               return oriented.roi(new cv.Rect(r.x, r.y, r.width, r.height));
@@ -192,9 +207,15 @@ export class PaddleEngine {
             try {
               // Direct recognition of border-free cells recovers labels missed by whole-page detection.
               const recognized = await this.rec.predict(cv, crops);
+              const labels = recognized.map((r) => (r.score >= 0.45 ? r.text : ''));
+              const identityLabels = new Set(labels.map((label) =>
+                label.normalize('NFKC').replace(/[\s:：|]/g, ''),
+              ).filter((label) => ['반', '번호', '이름', '성명'].includes(label)));
+              if (identityLabels.size >= 2) result.formHint = true;
+              labelsByRow.push(labels);
               const fields = identifyFormValues(
                 row,
-                recognized.map((r) => (r.score >= 0.65 ? r.text : '')),
+                labels,
               );
               for (const field of fields) {
                 const index = row.findIndex((cell) => {
@@ -204,7 +225,10 @@ export class PaddleEngine {
                 const bounds = quadBounds(
                   transformQuad(inverse, rectQuad(field.bounds)),
                 );
-                result.fields.push({ ...field, bounds });
+                const labelBounds = field.labelBounds
+                  ? quadBounds(transformQuad(inverse, rectQuad(field.labelBounds)))
+                  : undefined;
+                result.fields.push({ ...field, bounds, labelBounds });
                 // Preserve full-page recognition when available; use the cell retry only
                 // where the detector missed the value entirely.
                 const contains = (r: {
@@ -244,6 +268,66 @@ export class PaddleEngine {
               crops.forEach((crop) => crop.delete());
             }
           }
+          if (!result.fields.length) {
+            for (const field of identifyVerticalFormValues(formRows, labelsByRow)) {
+              let target: { row: typeof formRows[number]; index: number } | undefined;
+              for (const row of formRows) {
+                const index = row.findIndex((cell) => {
+                  const r = insetCell(cell);
+                  return r.x === field.bounds.x && r.y === field.bounds.y;
+                });
+                if (index >= 0) {
+                  target = { row, index };
+                  break;
+                }
+              }
+              if (!target) continue;
+              const r = insetCell(target.row[target.index], true);
+              const crop = oriented.roi(new cv.Rect(r.x, r.y, r.width, r.height));
+              try {
+                const [recognized] = await this.rec.predict(cv, [crop]);
+                const bounds = quadBounds(
+                  transformQuad(inverse, rectQuad(field.bounds)),
+                );
+                const labelBounds = field.labelBounds
+                  ? quadBounds(transformQuad(inverse, rectQuad(field.labelBounds)))
+                  : undefined;
+                result.fields.push({ ...field, bounds, labelBounds });
+                const contains = (value: {
+                  x: number;
+                  y: number;
+                  width: number;
+                  height: number;
+                }) =>
+                  value.x >= bounds.x &&
+                  value.y >= bounds.y &&
+                  value.x + value.width <= bounds.x + bounds.width &&
+                  value.y + value.height <= bounds.y + bounds.height;
+                if (
+                  !recognized.text.trim() ||
+                  result.lines.some((line) => contains(quadBounds(line.quad)))
+                )
+                  continue;
+                const [a, b, c, d, e, f] = inverse;
+                const mapping = [
+                  a,
+                  c,
+                  a * r.x + c * r.y + e,
+                  b,
+                  d,
+                  b * r.x + d * r.y + f,
+                  0,
+                  0,
+                  1,
+                ];
+                result.lines.push(
+                  alignRecognition(recognized, crop, mapping),
+                );
+              } finally {
+                crop.delete();
+              }
+            }
+          }
         } finally {
           if (oriented !== image) oriented.delete();
         }
@@ -252,6 +336,11 @@ export class PaddleEngine {
     } finally {
       image.delete();
     }
+  }
+
+  /** Match only printed label crops; student handwriting never participates. */
+  matchForm(imageData: ImageData, template: FormTemplate): FormMatch {
+    return matchFormTemplate(this.cv, imageData, template);
   }
 
   async dispose(): Promise<void> {

@@ -72,9 +72,9 @@ export interface RedactionCandidate extends CanvasRect {
   targetGlyphIds: string[];
   targetQuads: Array<{ source: GlyphSource; quad: PdfQuad; text?: string }>;
   selectionMode: 'exact-glyphs' | 'region';
-  detectionBasis?: 'text' | 'form-cell';
+  detectionBasis?: 'text' | 'form-cell' | 'repeated-form';
   coordinateCertainty?: 'aligned' | 'review';
-  tableStructure?: 'labels-and-borders-confirmed';
+  tableStructure?: 'labels-and-borders-confirmed' | 'repeated-layout-verified';
   requiresReview?: boolean;
   redactImage?: boolean;
 }

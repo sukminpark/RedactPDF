@@ -181,7 +181,7 @@ function Header({ onReset, hasDocument }: { onReset: () => void; hasDocument: bo
           />
           <div>
             <p className="text-[15px] font-bold tracking-[-0.02em]">가림PDF</p>
-            <p className="text-[11px] text-muted-foreground">학교생활기록부 비식별화 도구</p>
+            <p className="text-[11px] text-muted-foreground">학교생활기록부, 대입전형자료, 논술형 평가 개인정보 제거 도구</p>
           </div>
         </div>
         <div className="flex items-center gap-2">
@@ -1151,7 +1151,7 @@ export default function Home() {
           <div className="flex flex-col rounded-[28px] border border-border bg-card p-5 shadow-[0_22px_70px_rgba(28,34,31,0.08)] sm:p-7">
             <div className="mb-4 flex items-start justify-between gap-4 sm:mb-5">
               <div>
-                <p className="mb-1 text-xs font-medium text-muted-foreground sm:text-sm">학교생활기록부, 대입전형자료</p>
+                <p className="mb-1 text-xs font-medium text-muted-foreground sm:text-sm">학교생활기록부, 대입전형자료, 논술형 평가</p>
                 <h1 className="max-w-xl text-2xl font-bold leading-[1.3] tracking-[-0.035em] sm:text-3xl">
                   개인정보를 지우고,
                   <br />안전한 파일로 다시 만드세요.
@@ -1484,6 +1484,9 @@ export default function Home() {
               <p className="text-sm leading-6 text-emerald-950/70">
                 업로드, 서버 저장, 분석 기록 없이 이 브라우저 안에서만 문서를 처리합니다. 창을 닫으면 작업 내용도 함께 사라집니다.
               </p>
+              <p className="mt-3 text-sm leading-6 text-emerald-950/60">
+                손글씨를 스캔한 원본은 OCR 분석에 쪽당 약 10~30초가 걸릴 수 있으며, 페이지 수와 기기 성능에 따라 더 오래 걸릴 수 있습니다.
+              </p>
             </section>
 
             <div className="grid grid-cols-3 gap-3 text-center">
@@ -1741,7 +1744,7 @@ export default function Home() {
                         <button type="button" className="min-w-0 flex-1 text-left" onClick={() => updateRedaction(redaction.id, (item) => ({ ...item, selected: !item.selected }))}>
                           <div className="flex items-center gap-2">
                             <span className={`rounded-md border px-1.5 py-0.5 text-[10px] font-bold ${kindStyles[redaction.kind]}`}>{kindLabels[redaction.kind]}</span>
-                            {redaction.kind !== 'manual' && <span className="text-[10px] text-muted-foreground">{redaction.detectionBasis === 'form-cell' ? '표의 값 칸 기반 · 검토 필요' : `문자 인식 신뢰도 ${redaction.confidence}%${redaction.requiresReview ? ' · 범위 검토 필요' : ''}`}</span>}
+                            {redaction.kind !== 'manual' && <span className="text-[10px] text-muted-foreground">{redaction.detectionBasis === 'repeated-form' ? '반복 양식 기반 · 검토 필요' : redaction.detectionBasis === 'form-cell' ? '표의 값 칸 기반 · 검토 필요' : `문자 인식 신뢰도 ${redaction.confidence}%${redaction.requiresReview ? ' · 범위 검토 필요' : ''}`}</span>}
                           </div>
                           <p className="mt-1.5 truncate text-sm font-semibold">{redaction.sourceText}</p>
                           <p className="mt-0.5 text-[11px] text-muted-foreground">{redaction.reason}</p>

@@ -90,7 +90,9 @@ export function adaptOcr(
       field.kind === 'student-name'
         ? /^[가-힣]{2,5}$/.test(text)
         : /^\d{1,3}$/.test(text);
+    const repeated = field.evidence === 'repeated-template';
     const precise =
+      !repeated &&
       validValue &&
       glyphs.length > 0 &&
       glyphs.every((glyph) => glyph.coordinateCertain);
@@ -109,8 +111,10 @@ export function adaptOcr(
         ? Math.min(...valueWords.map((word) => word.confidence))
         : 0,
       selected: true,
-      reason: precise
-        ? `표의 ${field.label} 항목에서 인식한 문자`
+      reason: repeated
+        ? `같은 PDF의 반복 양식과 인쇄된 ${field.label} 라벨로 찾은 값 칸 · 삭제 범위를 확인해 주세요`
+        : precise
+        ? `표의 ${field.label} 항목에서 인식한 문자 · 칸 밖으로 이어진 손글씨가 없는지 확인해 주세요`
         : `표 구조로 찾은 ${field.label} 값 칸 · 삭제 범위를 확인해 주세요`,
       targetGlyphIds: precise ? glyphs.map((glyph) => glyph.id) : [],
       targetQuads: [
@@ -120,10 +124,10 @@ export function adaptOcr(
         },
       ],
       selectionMode: 'region',
-      detectionBasis: precise ? 'text' : 'form-cell',
+      detectionBasis: repeated ? 'repeated-form' : precise ? 'text' : 'form-cell',
       coordinateCertainty: precise ? 'aligned' : 'review',
-      tableStructure: 'labels-and-borders-confirmed',
-      requiresReview: !precise,
+      tableStructure: repeated ? 'repeated-layout-verified' : 'labels-and-borders-confirmed',
+      requiresReview: true,
       redactImage: true,
       ...rect,
     };
@@ -139,7 +143,7 @@ export function annotateOcrCandidates(
     words.flatMap((word) => word.glyphs).map((glyph) => [glyph.id, glyph]),
   );
   return candidates.map((candidate) => {
-    if (candidate.detectionBasis === 'form-cell') return candidate;
+    if (candidate.detectionBasis === 'form-cell' || candidate.detectionBasis === 'repeated-form') return candidate;
     const glyphs = candidate.targetGlyphIds
       .map((id) => byId.get(id))
       .filter((glyph) => glyph?.source === 'ocr' || glyph?.rasterBacked);

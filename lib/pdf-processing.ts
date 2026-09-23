@@ -3,6 +3,8 @@
 import { PaddleWorkerClient } from './paddle-client';
 import { adaptOcr, annotateOcrCandidates } from './ocr-adapter';
 import { classifyPage } from './pdf-classification';
+import { buildFormTemplate, completeForm, sameFormLayout, type FormSource } from './repeated-form';
+import type { FormTemplate } from './ocr-types';
 
 import {
   canonicalGlyphQuad,
@@ -15,6 +17,7 @@ import {
 } from './pdf-geometry';
 import {
   detectCandidates,
+  regionTargetsGlyph,
   unionRects,
   type CanvasRect,
   type OcrWord,
@@ -405,6 +408,8 @@ export function startPdfAnalysis(
       let activePage = 0;
 
       const pages: PageReviewState[] = [];
+      const formSources: FormSource[] = [];
+      const formHints = new Set<number>();
       let isSchoolRecordDocument = false;
       for (let pageNumber = 1; pageNumber <= totalPages; pageNumber += 1) {
         ensureActive();
@@ -516,6 +521,14 @@ export function startPdfAnalysis(
               },
             );
             ensureActive();
+            if (result.formHint) formHints.add(activePage);
+            if (completeForm(result.fields))
+              formSources.push({
+                pageIndex: activePage,
+                width: result.width,
+                height: result.height,
+                fields: result.fields,
+              });
             const adapted = adaptOcr(
               result,
               activePage,
@@ -593,6 +606,119 @@ export function startPdfAnalysis(
         canvas.width = 1;
         canvas.height = 1;
         page.cleanup();
+      }
+
+      // Choose references only from this document. A later, clearer scan can
+      // repair an earlier page without relying on odd/even page numbering.
+      const references: FormSource[] = [];
+      for (const source of formSources)
+        if (!references.some((reference) => sameFormLayout(reference, source)))
+          references.push(source);
+      const templates: FormTemplate[] = [];
+      const renderFormPage = async (pageIndex: number) => {
+        const page = await documentProxy.getPage(pageIndex + 1);
+        const viewport = page.getViewport({ scale: 300 / 72 });
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.ceil(viewport.width);
+        canvas.height = Math.ceil(viewport.height);
+        const context = canvas.getContext('2d', { alpha: false });
+        if (!context) throw new Error('OCR 이미지를 만들지 못했습니다.');
+        try {
+          await page.render({ canvas, canvasContext: context, viewport }).promise;
+          ensureActive();
+          return { page, canvas, context };
+        } catch (error) {
+          canvas.width = 1;
+          canvas.height = 1;
+          page.cleanup();
+          throw error;
+        }
+      };
+      for (const source of references) {
+        ensureActive();
+        let rendered: Awaited<ReturnType<typeof renderFormPage>> | undefined;
+        try {
+          rendered = await renderFormPage(source.pageIndex);
+          const template = buildFormTemplate(source, rendered.context);
+          if (template) templates.push(template);
+        } catch {
+          ensureActive();
+          // Direct candidates are still available; unresolved pages require review.
+        } finally {
+          if (rendered) {
+            rendered.canvas.width = 1;
+            rendered.canvas.height = 1;
+            rendered.page.cleanup();
+          }
+        }
+      }
+      for (const state of pages) {
+        ensureActive();
+        if (state.contentType === 'text' || (state.formCandidates?.length ?? 0) >= 3)
+          continue;
+        if (!templates.length) {
+          if (formHints.has(state.pageIndex))
+            state.reviewReasons?.push('반·번호·이름 표가 의심되지만 값 칸을 확인하지 못했습니다. 직접 지정해 주세요.');
+          continue;
+        }
+        reportProgress({
+          stage: 'ocr',
+          progress: 99,
+          pageIndex: state.pageIndex,
+          totalPages,
+          message: `${state.pageIndex + 1}쪽의 반복 양식을 확인하고 있어요.`,
+        });
+        let rendered: Awaited<ReturnType<typeof renderFormPage>> | undefined;
+        try {
+          rendered = await renderFormPage(state.pageIndex);
+          let best = { fields: [] as import('./ocr-types').FormValue[], score: 0 };
+          for (const template of templates) {
+            ensureActive();
+            worker ??= new PaddleWorkerClient();
+            const match = await worker.matchForm(
+              rendered.context.getImageData(0, 0, rendered.canvas.width, rendered.canvas.height),
+              template,
+            );
+            if (match.score > best.score) best = match;
+          }
+          ensureActive();
+          if (best.fields.length === 3) {
+            const fields = adaptOcr(
+              {
+                width: rendered.canvas.width,
+                height: rendered.canvas.height,
+                lines: [],
+                fields: best.fields,
+              },
+              state.pageIndex,
+              state.renderWidth,
+              state.renderHeight,
+              state.transform,
+            ).fields;
+            state.formCandidates = fields;
+            state.redactions = [
+              ...state.redactions.filter((candidate) =>
+                !['class', 'student-number', 'student-name', 'detected-name'].includes(candidate.kind) ||
+                !fields.some((field) => regionTargetsGlyph(field, candidate)),
+              ),
+              ...fields,
+            ];
+            state.reviewReasons?.push('반복 양식으로 찾은 반·번호·이름 값 칸을 확인해 주세요. 손글씨가 표 경계를 넘었다면 남은 획도 확인해 주세요.');
+          } else if (formHints.has(state.pageIndex)) {
+            state.reviewReasons?.push('반·번호·이름 표가 의심되지만 반복 양식과 맞지 않습니다. 직접 확인해 주세요.');
+          }
+        } catch {
+          ensureActive();
+          state.reviewReasons?.push('반복 양식 확인에 실패했습니다. 삭제 영역을 직접 확인해 주세요.');
+          worker?.terminate();
+          worker = null;
+        } finally {
+          if (rendered) {
+            rendered.canvas.width = 1;
+            rendered.canvas.height = 1;
+            rendered.page.cleanup();
+          }
+        }
       }
 
       reportProgress({

@@ -1,6 +1,11 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { createRequire } from 'node:module';
-import { findFormCells, identifyFormValues } from './ocr-form';
+import {
+  findFormCells,
+  hasIdentityTableShape,
+  identifyFormValues,
+  identifyVerticalFormValues,
+} from './ocr-form';
 
 // Emscripten's self-resolving thenable cannot be awaited by the test runner's
 // dynamic ESM interop. Load it synchronously and await only the readiness event.
@@ -18,6 +23,17 @@ beforeAll(async () => {
 });
 
 describe('raster table borders', () => {
+  it('flags only a plausible adjacent label/value row for review when OCR misses labels', () => {
+    const row = Array.from({ length: 8 }, (_, index) => ({
+      x: index * 100,
+      y: 200,
+      width: index % 2 === 0 ? 95 : 115,
+      height: 60,
+    }));
+    expect(hasIdentityTableShape(row)).toBe(true);
+    expect(hasIdentityTableShape(row.slice(0, 5))).toBe(false);
+    expect(hasIdentityTableShape(row.map((cell, index) => ({ ...cell, x: cell.x + index * 80 })))).toBe(false);
+  });
   it.each([0, -2, 2])(
     'connects a row tilted by %s degrees using its actual borders',
     (angle) => {
@@ -77,4 +93,36 @@ describe('raster table borders', () => {
       }
     },
   );
+
+  it('finds a three-column identity header with values in the closed row below', () => {
+    const rows = [
+      [
+        { x: 50, y: 200, width: 120, height: 60 },
+        { x: 170, y: 200, width: 120, height: 60 },
+        { x: 290, y: 200, width: 160, height: 60 },
+      ],
+      [
+        { x: 50, y: 260, width: 120, height: 70 },
+        { x: 170, y: 260, width: 120, height: 70 },
+        { x: 290, y: 260, width: 160, height: 70 },
+      ],
+    ];
+
+    const fields = identifyVerticalFormValues(rows, [
+      ['반', '번호', '이름'],
+      ['', '', ''],
+    ]);
+
+    expect(fields).toHaveLength(3);
+    expect(fields.map((field) => field.kind)).toEqual([
+      'class',
+      'student-number',
+      'student-name',
+    ]);
+    expect(fields.map((field) => field.bounds)).toEqual([
+      { x: 52, y: 262, width: 116, height: 66 },
+      { x: 172, y: 262, width: 116, height: 66 },
+      { x: 292, y: 262, width: 156, height: 66 },
+    ]);
+  });
 });
