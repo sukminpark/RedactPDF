@@ -11,6 +11,7 @@ import {
 } from 'react';
 import {
   AlertCircle,
+  ArrowUpRight,
   Check,
   CheckCircle2,
   Download,
@@ -58,7 +59,7 @@ import {
   AlertDialogMedia,
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
-import { Button } from '@/components/ui/button';
+import { Button, buttonVariants } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import {
   Dialog,
@@ -181,10 +182,19 @@ function Header({ onReset, hasDocument }: { onReset: () => void; hasDocument: bo
           />
           <div>
             <p className="text-[15px] font-bold tracking-[-0.02em]">가림PDF</p>
-            <p className="text-[11px] text-muted-foreground">학교생활기록부, 대입전형자료, 논술형 평가 개인정보 제거 도구</p>
+            <p className="hidden text-[11px] text-muted-foreground sm:block">학교 문서 개인정보 삭제</p>
           </div>
         </div>
         <div className="flex items-center gap-2">
+          <a
+            className={buttonVariants({ variant: 'outline', size: 'sm' })}
+            href="https://aisetuk.com/pdf-manager/"
+            target="_blank"
+            rel="noreferrer"
+            aria-label="PDF 매니저 (새 탭)"
+          >
+            PDF 매니저<ArrowUpRight aria-hidden="true" />
+          </a>
           <a
             className="hidden text-xs font-semibold text-muted-foreground underline-offset-4 hover:text-foreground hover:underline md:inline"
             href={`https://github.com/sukminpark/RedactPDF/tree/${sourceCommit}`}
@@ -1151,10 +1161,11 @@ export default function Home() {
           <div className="flex flex-col rounded-[28px] border border-border bg-card p-5 shadow-[0_22px_70px_rgba(28,34,31,0.08)] sm:p-7">
             <div className="mb-4 flex items-start justify-between gap-4 sm:mb-5">
               <div>
-                <p className="mb-1 text-xs font-medium text-muted-foreground sm:text-sm">학교생활기록부, 대입전형자료, 논술형 평가</p>
+                <p className="mb-1 text-xs font-medium text-muted-foreground sm:text-sm">
+                  학교생활기록부, 대입전형자료, 서술형·논술형 평가 답안지
+                </p>
                 <h1 className="max-w-xl text-2xl font-bold leading-[1.3] tracking-[-0.035em] sm:text-3xl">
-                  개인정보를 지우고,
-                  <br />안전한 파일로 다시 만드세요.
+                  학교생활기록부 PDF<br />개인정보 삭제
                 </h1>
               </div>
               <span className="hidden size-11 place-items-center rounded-2xl bg-secondary text-primary sm:grid">
