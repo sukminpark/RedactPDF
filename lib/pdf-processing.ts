@@ -29,7 +29,7 @@ import { PdfProcessingError } from './mupdf-types';
 import { deploymentAssetPath } from './deployment-path';
 
 const MAX_FILE_BYTES = 50 * 1024 * 1024;
-const MAX_PAGES = 50;
+export const MAX_PDF_PAGES = 100;
 const RENDER_SCALE = 200 / 72;
 const PDFJS_CMAP_URL = deploymentAssetPath('cmaps/');
 const PDFJS_STANDARD_FONT_DATA_URL = deploymentAssetPath('standard_fonts/');
@@ -400,8 +400,8 @@ export function startPdfAnalysis(
       });
       const documentProxy = await loadingTask.promise;
 
-      if (documentProxy.numPages > MAX_PAGES) {
-        throw new Error(`PDF는 최대 ${MAX_PAGES}쪽까지 처리할 수 있습니다.`);
+      if (documentProxy.numPages > MAX_PDF_PAGES) {
+        throw new Error(`PDF는 최대 ${MAX_PDF_PAGES}쪽까지 처리할 수 있습니다.`);
       }
 
       const totalPages = documentProxy.numPages;

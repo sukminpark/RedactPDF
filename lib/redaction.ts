@@ -1,3 +1,5 @@
+export const MAX_ENTERED_TERM_LENGTH = 32;
+
 export type RedactionKind =
   | 'resident-id'
   | 'entered-name'
@@ -167,6 +169,10 @@ export function regionTargetsGlyph(region: CanvasRect, glyph: CanvasRect): boole
 
 function normalizeCompact(text: string): string {
   return text.normalize('NFKC').replace(/[\s:：()[\]{}.,·ㆍ_]/g, '');
+}
+
+function normalizeEmailText(text: string): string {
+  return text.normalize('NFKC').replace(/\s/g, '');
 }
 
 function validBirthDatePrefix(value: string): boolean {
@@ -472,14 +478,15 @@ function findEnteredNames(
   candidates: RedactionCandidate[],
 ): void {
   for (const rawName of enteredNames) {
-    const name = normalizeCompact(rawName);
+    const normalize = rawName.normalize('NFKC').includes('@') ? normalizeEmailText : normalizeCompact;
+    const name = normalize(rawName);
     if (name.length < 2) continue;
 
     for (const words of lines) {
       let compact = '';
       const characterWordIndexes: number[] = [];
       words.forEach((word, wordIndex) => {
-        const value = normalizeCompact(word.text);
+        const value = normalize(word.text);
         for (const character of value) {
           compact += character;
           characterWordIndexes.push(wordIndex);
@@ -497,7 +504,7 @@ function findEnteredNames(
               words[startWord],
               name,
               'entered-name',
-              '직접 입력한 이름',
+              '직접 입력한 개인 정보',
             );
           } else {
             pushCandidate(
@@ -505,7 +512,7 @@ function findEnteredNames(
               words.slice(startWord, endWord + 1),
               'entered-name',
               rawName,
-              '직접 입력한 이름',
+              '직접 입력한 개인 정보',
             );
           }
         }
@@ -1419,13 +1426,13 @@ export function sanitizeDownloadName(originalName: string): string {
 }
 
 export function validateEnteredNames(values: unknown): string[] {
-  if (!Array.isArray(values)) throw new Error('이름 목록은 배열이어야 합니다.');
-  if (values.length > 20) throw new Error('이름은 최대 20개까지 설정할 수 있습니다.');
+  if (!Array.isArray(values)) throw new Error('검색어 목록은 배열이어야 합니다.');
+  if (values.length > 20) throw new Error('검색어는 최대 20개까지 설정할 수 있습니다.');
   const names = values.map((value) => {
-    if (typeof value !== 'string') throw new Error('이름은 문자열이어야 합니다.');
+    if (typeof value !== 'string') throw new Error('검색어는 문자열이어야 합니다.');
     const trimmed = value.trim();
-    if (trimmed.length < 2 || trimmed.length > 20) {
-      throw new Error('각 이름은 2자 이상 20자 이하여야 합니다.');
+    if (trimmed.length < 2 || trimmed.length > MAX_ENTERED_TERM_LENGTH) {
+      throw new Error(`각 검색어는 2자 이상 ${MAX_ENTERED_TERM_LENGTH}자 이하여야 합니다.`);
     }
     return trimmed;
   });

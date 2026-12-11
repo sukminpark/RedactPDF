@@ -76,6 +76,7 @@ import {
 } from '@/components/ui/progress';
 import {
   exportRedactedPdf,
+  MAX_PDF_PAGES,
   ProcessingCancelledError,
   startPdfAnalysis,
   type AnalysisTask,
@@ -89,6 +90,7 @@ import {
   type SaveLocation,
 } from '@/lib/file-output';
 import {
+  MAX_ENTERED_TERM_LENGTH,
   mergeAutomaticCandidates,
   sanitizeDownloadName,
   validateEnteredNames,
@@ -125,7 +127,7 @@ type DirectoryHandleWithValues = FileSystemDirectoryHandle & {
 
 const kindLabels: Record<RedactionKind, string> = {
   'resident-id': '주민번호',
-  'entered-name': '입력 이름',
+  'entered-name': '입력한 개인 정보',
   'detected-name': '이름 후보',
   'student-name': '학생 성명',
   'homeroom-teacher': '담임 성명',
@@ -316,14 +318,14 @@ export default function Home() {
       context.registerTool(
         {
           name: 'configure_redaction_names',
-          title: '삭제할 이름 설정',
-          description: 'PDF에서 우선 탐지할 이름 목록을 화면에 설정합니다. 파일 선택과 검토는 사용자가 직접 합니다.',
+          title: '추가로 찾을 개인 정보 설정',
+          description: 'PDF에서 추가로 찾을 개인 정보를 화면에 설정합니다. 파일 선택과 검토는 사용자가 직접 합니다.',
           inputSchema: {
             type: 'object',
             properties: {
               names: {
                 type: 'array',
-                items: { type: 'string', minLength: 2, maxLength: 20 },
+                items: { type: 'string', minLength: 2, maxLength: MAX_ENTERED_TERM_LENGTH },
                 maxItems: 20,
               },
             },
@@ -847,7 +849,7 @@ export default function Home() {
 
   const addName = useCallback(() => {
     const value = nameInput.trim();
-    if (value.length < 2 || value.length > 20 || enteredNames.includes(value)) return;
+    if (value.length < 2 || value.length > MAX_ENTERED_TERM_LENGTH || enteredNames.includes(value)) return;
     configureNames([...enteredNames, value]);
     setNameInput('');
   }, [configureNames, enteredNames, nameInput]);
@@ -1346,7 +1348,7 @@ export default function Home() {
                     학생 성명 · 주민등록번호 · 주소 · 사진 · 담임 성명 · 출력자 · 학교명(출신중학교 포함) · 학교코드 · 학급(반) · 번호
                   </span>
                 </span>
-                <span className="mt-2 text-xs text-muted-foreground sm:mt-2.5">PDF 1~{MAX_BATCH_FILES}개 · 파일당 최대 50MB · 최대 50쪽</span>
+                <span className="mt-2 text-xs text-muted-foreground sm:mt-2.5">PDF 1~{MAX_BATCH_FILES}개 · 파일당 최대 50MB · 최대 {MAX_PDF_PAGES}쪽</span>
                 <span className="mt-3.5 rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground shadow-sm hover:bg-primary/90 transition-colors sm:mt-4 sm:py-2.5">
                   파일 선택
                 </span>
@@ -1442,17 +1444,17 @@ export default function Home() {
                   <Plus className="size-4" aria-hidden="true" />
                 </span>
                 <div>
-                  <h2 className="font-bold">추가로 찾을 이름</h2>
-                  <p className="text-xs text-muted-foreground">학생·교직원 이름을 더 입력하면 문서 전체에서 찾습니다.</p>
+                  <h2 className="font-bold">추가로 찾을 개인 정보</h2>
+                  <p className="text-xs text-muted-foreground">학생·교직원 이름, 학교명, 이메일 주소 등을 입력하면 더 확실하게 찾습니다.</p>
                 </div>
               </div>
               <div className="flex gap-2">
                 <Input
                   className="h-10 bg-background"
                   value={nameInput}
-                  maxLength={20}
+                  maxLength={MAX_ENTERED_TERM_LENGTH}
                   placeholder="예: 홍길동"
-                  aria-label="삭제할 이름"
+                  aria-label="추가로 찾을 개인 정보"
                   disabled={isBatch && batchStarted}
                   onChange={(event) => setNameInput(event.target.value)}
                   onKeyDown={(event) => {
@@ -1725,7 +1727,7 @@ export default function Home() {
               </div>
             </div>
 
-            <aside className="flex min-h-[420px] flex-col border-t border-border bg-card lg:sticky lg:top-4 lg:h-[calc(100vh-2rem)] lg:min-h-0 lg:rounded-r-[24px] lg:border-l lg:border-t-0">
+            <aside className="flex min-h-[420px] min-w-0 flex-col border-t border-border bg-card lg:sticky lg:top-4 lg:h-[calc(100vh-2rem)] lg:min-h-0 lg:rounded-r-[24px] lg:border-l lg:border-t-0">
               <div className="border-b border-border p-4">
                 <div className="flex items-center justify-between">
                   <div>
@@ -1783,9 +1785,9 @@ export default function Home() {
                     <span className="mt-0.5 block text-[11px] leading-4 text-muted-foreground">OCR은 누락될 수 있으니 문서를 직접 확인해 주세요.</span>
                   </span>
                 </label>
-                <div className="mt-3 flex gap-2 lg:hidden">
+                <div className="mt-3 flex gap-2 overflow-x-auto pb-1 lg:hidden">
                   {pages.map((page) => (
-                    <button key={page.pageIndex} type="button" aria-label={`${page.pageIndex + 1}쪽으로 이동`} className={`size-8 rounded-lg text-xs font-bold ${currentPageIndex === page.pageIndex ? 'bg-primary text-white' : 'bg-muted text-muted-foreground'}`} onClick={() => setCurrentPageIndex(page.pageIndex)}>{page.pageIndex + 1}</button>
+                    <button key={page.pageIndex} type="button" aria-label={`${page.pageIndex + 1}쪽으로 이동`} className={`size-8 shrink-0 rounded-lg text-xs font-bold ${currentPageIndex === page.pageIndex ? 'bg-primary text-white' : 'bg-muted text-muted-foreground'}`} onClick={() => setCurrentPageIndex(page.pageIndex)}>{page.pageIndex + 1}</button>
                   ))}
                 </div>
                 <Button variant="outline" className="mt-3 w-full sm:hidden" onClick={() => void resetDocument()}>

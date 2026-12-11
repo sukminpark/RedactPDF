@@ -80,6 +80,30 @@ describe('detectCandidates', () => {
     expect(result.some((item) => item.kind === 'entered-name')).toBe(true);
   });
 
+  it('finds an explicitly entered school name across words', () => {
+    const result = detectCandidates(wordsFromLine(['한빛', '고등학교']), ['한빛고등학교']);
+    expect(result).toEqual(expect.arrayContaining([
+      expect.objectContaining({ kind: 'entered-name', sourceText: '한빛고등학교' }),
+    ]));
+  });
+
+  it.each([
+    { tokens: ['이메일:teacher_record@example.school.kr'] },
+    { tokens: ['teacher', '_', 'record@example', '.', 'school.kr'] },
+  ])('finds an explicitly entered email in $tokens with its punctuation', ({ tokens }) => {
+    const email = 'teacher_record@example.school.kr';
+    const result = detectCandidates(wordsFromLine(tokens), [email]);
+    const candidate = result.find((item) => item.kind === 'entered-name');
+    expect(candidate).toMatchObject({ sourceText: email, selectionMode: 'exact-glyphs' });
+    expect(candidate?.targetQuads.map((quad) => quad.text).join('')).toBe(email);
+  });
+
+  it('preserves punctuation differences between email addresses', () => {
+    const tokens = ['teacherrecord@example', 'school.kr'];
+    const result = detectCandidates(wordsFromLine(tokens), ['teacher_record@example.school.kr']);
+    expect(result.some((item) => item.kind === 'entered-name')).toBe(false);
+  });
+
   it('finds a Korean name next to a known field label', () => {
     const result = detectCandidates(wordsFromLine(['성명', '김하늘']), []);
     expect(result.some((item) => item.kind === 'student-name' && item.sourceText === '김하늘')).toBe(true);
@@ -749,5 +773,12 @@ describe('geometry and validation', () => {
   it('validates and deduplicates configured names', () => {
     expect(validateEnteredNames(['홍길동', '홍길동', '김하늘'])).toEqual(['홍길동', '김하늘']);
     expect(() => validateEnteredNames(['가'])).toThrow();
+  });
+
+  it('accepts a 32-character search term and rejects a 33-character term', () => {
+    const email = 'teacher_record@example.school.kr';
+    expect(email).toHaveLength(32);
+    expect(validateEnteredNames([` ${email} `])).toEqual([email]);
+    expect(() => validateEnteredNames([`${email}r`])).toThrow('32자');
   });
 });
